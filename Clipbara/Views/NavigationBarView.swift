@@ -147,12 +147,13 @@ struct NavigationBarView: View {
                         set: { colorPickerTarget = $0 }
                     ), attachmentAnchor: .point(.bottom)) { _ in
                         tabColorPalette(
-                            selectedIndex: TabColorStore.historyIndex()
-                        ) { index in
-                            TabColorStore.setHistoryColor(index: index)
-                            appState.noteTabColorChanged()
-                            colorPickerTarget = nil
-                        }
+                            selectedColor: TabColorStore.historyColor(),
+                            onSelect: { color in
+                                TabColorStore.setHistoryColor(color)
+                                appState.noteTabColorChanged()
+                            },
+                            onDismiss: { colorPickerTarget = nil }
+                        )
                     }
 
                     if !pinboards.isEmpty {
@@ -233,12 +234,13 @@ struct NavigationBarView: View {
                             set: { colorPickerTarget = $0 }
                         ), attachmentAnchor: .point(.bottom)) { _ in
                             tabColorPalette(
-                                selectedIndex: TabColorStore.index(for: pinboard.id)
-                            ) { colorIndex in
-                                TabColorStore.setColor(index: colorIndex, for: pinboard.id)
-                                appState.noteTabColorChanged()
-                                colorPickerTarget = nil
-                            }
+                                selectedColor: TabColorStore.color(for: pinboard.id),
+                                onSelect: { color in
+                                    TabColorStore.setColor(color, for: pinboard.id)
+                                    appState.noteTabColorChanged()
+                                },
+                                onDismiss: { colorPickerTarget = nil }
+                            )
                         }
                     }
                 }
@@ -410,10 +412,15 @@ struct NavigationBarView: View {
     }
 
     private func tabColorPalette(
-        selectedIndex: Int,
-        onSelect: @escaping (Int) -> Void
+        selectedColor: Color,
+        onSelect: @escaping (Color) -> Void,
+        onDismiss: @escaping () -> Void
     ) -> some View {
-        TabColorPaletteView(selectedIndex: selectedIndex, onSelect: onSelect)
+        TabColorPaletteView(
+            selectedColor: selectedColor,
+            onSelect: onSelect,
+            onDismiss: onDismiss
+        )
     }
 
     // MARK: - Bindings & Actions
@@ -598,39 +605,161 @@ private enum TabColorPickerTarget: Identifiable, Equatable {
 }
 
 private struct TabColorPaletteView: View {
-    let selectedIndex: Int
-    let onSelect: (Int) -> Void
+    let selectedColor: Color
+    let onSelect: (Color) -> Void
+    let onDismiss: () -> Void
+
+    @State private var selectedHex: String
 
     private let columns = Array(repeating: GridItem(.fixed(22), spacing: 8), count: 3)
 
+    init(
+        selectedColor: Color,
+        onSelect: @escaping (Color) -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.selectedColor = selectedColor
+        self.onSelect = onSelect
+        self.onDismiss = onDismiss
+        _selectedHex = State(initialValue: TabColorStore.hex(from: selectedColor))
+    }
+
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(TabColorStore.colors.indices, id: \.self) { index in
-                let color = TabColorStore.color(at: index)
-                Button {
-                    onSelect(index)
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(color)
-                            .frame(width: 18, height: 18)
-                            .shadow(color: color.opacity(0.35), radius: 2)
-                        if index == selectedIndex {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.white)
-                                .shadow(color: .black.opacity(0.35), radius: 1)
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(TabColorStore.presetColors.indices, id: \.self) { index in
+                    let color = TabColorStore.presetColors[index]
+                    let hex = TabColorStore.hex(from: color)
+                    Button {
+                        TabColorPanelController.shared.close()
+                        selectedHex = hex
+                        onSelect(color)
+                        onDismiss()
+                    } label: {
+                        ZStack {
+                            Circle()
+                                .fill(color)
+                                .frame(width: 18, height: 18)
+                                .shadow(color: color.opacity(0.35), radius: 2)
+                            if hex == selectedHex {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .shadow(color: .black.opacity(0.35), radius: 1)
+                            }
                         }
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                     }
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .help(String(localized: "Change color"))
                 }
-                .buttonStyle(.plain)
-                .help(String(localized: "Change color"))
             }
+
+            Divider()
+
+            // SwiftUI ColorPicker is inert inside the nonactivating panel popover;
+            // drive NSColorPanel directly instead.
+            Button {
+                let initial = selectedColor
+                onDismiss()
+                DispatchQueue.main.async {
+                    TabColorPanelController.shared.present(initial: initial) { color in
+                        onSelect(color)
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(selectedColor)
+                        .frame(width: 14, height: 14)
+                        .overlay(Circle().strokeBorder(.primary.opacity(0.18), lineWidth: 0.5))
+                    Text("Custom…")
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .padding(12)
+        .frame(width: 112)
         .accessibilityLabel(String(localized: "Change Color"))
+    }
+}
+
+/// Opens the system color panel from an LSUIElement / nonactivating panel context.
+@MainActor
+private final class TabColorPanelController: NSObject {
+    static let shared = TabColorPanelController()
+
+    private var onChange: ((Color) -> Void)?
+    private var colorObserver: NSObjectProtocol?
+    private var closeObserver: NSObjectProtocol?
+    private var isPresenting = false
+
+    func present(initial: Color, onChange: @escaping (Color) -> Void) {
+        tearDown(hidePanel: false)
+        self.onChange = onChange
+        isPresenting = true
+
+        let panel = NSColorPanel.shared
+        panel.showsAlpha = false
+        panel.isContinuous = true
+        panel.color = NSColor(initial)
+        panel.setTarget(self)
+        panel.setAction(#selector(colorChanged(_:)))
+
+        colorObserver = NotificationCenter.default.addObserver(
+            forName: NSColorPanel.colorDidChangeNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isPresenting else { return }
+                self.onChange?(Color(nsColor: NSColorPanel.shared.color))
+            }
+        }
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.tearDown(hidePanel: false)
+            }
+        }
+
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func close() {
+        tearDown(hidePanel: true)
+    }
+
+    @objc private func colorChanged(_ sender: Any?) {
+        guard isPresenting else { return }
+        onChange?(Color(nsColor: NSColorPanel.shared.color))
+    }
+
+    private func tearDown(hidePanel: Bool) {
+        isPresenting = false
+        if let colorObserver {
+            NotificationCenter.default.removeObserver(colorObserver)
+            self.colorObserver = nil
+        }
+        if let closeObserver {
+            NotificationCenter.default.removeObserver(closeObserver)
+            self.closeObserver = nil
+        }
+        let panel = NSColorPanel.shared
+        panel.setTarget(nil)
+        panel.setAction(nil)
+        onChange = nil
+        if hidePanel, panel.isVisible {
+            panel.orderOut(nil)
+        }
     }
 }
 
