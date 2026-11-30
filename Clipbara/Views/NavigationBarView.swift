@@ -28,6 +28,8 @@ struct NavigationBarView: View {
     @State private var tabDropIndicator: TabDropIndicator?
     @State private var renameText = ""
     @State private var isShowingClearAlert = false
+    /// Tab whose accent color is being edited via the context-menu palette.
+    @State private var colorPickerTarget: TabColorPickerTarget?
     @FocusState private var isSearchFocused: Bool
 
     var body: some View {
@@ -117,7 +119,7 @@ struct NavigationBarView: View {
     }
 
     private var tabGroup: some View {
-        // Read so color-dot taps redraw the tabs.
+        // Read so palette picks redraw the tabs.
         let _ = appState.tabColorRevision
         return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
@@ -126,16 +128,32 @@ struct NavigationBarView: View {
                         label: String(localized: "History"),
                         accentColor: TabColorStore.historyColor(),
                         isActive: appState.selectedTab == .history,
-                        shortcutNumber: 1,
-                        onCycleColor: {
-                            TabColorStore.cycleHistoryColor()
-                            appState.noteTabColorChanged()
-                        }
+                        shortcutNumber: 1
                     ) {
                         appState.panelController.selectTab(.history)
                     }
                     .id(PanelTab.history)
                     .help("History (⌘1)")
+                    .contextMenu {
+                        Button("Change Color") {
+                            // Wait for the menu to dismiss before presenting the palette.
+                            DispatchQueue.main.async {
+                                colorPickerTarget = .history
+                            }
+                        }
+                    }
+                    .popover(item: Binding(
+                        get: { colorPickerTarget == .history ? colorPickerTarget : nil },
+                        set: { colorPickerTarget = $0 }
+                    ), attachmentAnchor: .point(.bottom)) { _ in
+                        tabColorPalette(
+                            selectedIndex: TabColorStore.historyIndex()
+                        ) { index in
+                            TabColorStore.setHistoryColor(index: index)
+                            appState.noteTabColorChanged()
+                            colorPickerTarget = nil
+                        }
+                    }
 
                     if !pinboards.isEmpty {
                         Divider()
@@ -149,11 +167,7 @@ struct NavigationBarView: View {
                             accentColor: TabColorStore.color(for: pinboard.id),
                             isActive: appState.selectedTab == .pinboard(pinboard.id),
                             isDropTargeted: targetedPinboardID == pinboard.id,
-                            shortcutNumber: index + 2 <= 9 ? index + 2 : nil,
-                            onCycleColor: {
-                                TabColorStore.cycleColor(for: pinboard.id)
-                                appState.noteTabColorChanged()
-                            }
+                            shortcutNumber: index + 2 <= 9 ? index + 2 : nil
                         ) {
                             appState.panelController.selectTab(.pinboard(pinboard.id))
                         }
@@ -193,6 +207,13 @@ struct NavigationBarView: View {
                             }
                         }
                         .contextMenu {
+                            Button("Change Color") {
+                                // Wait for the menu to dismiss before presenting the palette.
+                                DispatchQueue.main.async {
+                                    colorPickerTarget = .pinboard(pinboard.id)
+                                }
+                            }
+                            Divider()
                             Button("Rename Pinboard") {
                                 renameText = pinboard.name
                                 renamingPinboard = pinboard
@@ -200,6 +221,23 @@ struct NavigationBarView: View {
                             Divider()
                             Button("Delete Pinboard", role: .destructive) {
                                 deletingPinboard = pinboard
+                            }
+                        }
+                        .popover(item: Binding(
+                            get: {
+                                if case .pinboard(let id)? = colorPickerTarget, id == pinboard.id {
+                                    return colorPickerTarget
+                                }
+                                return nil
+                            },
+                            set: { colorPickerTarget = $0 }
+                        ), attachmentAnchor: .point(.bottom)) { _ in
+                            tabColorPalette(
+                                selectedIndex: TabColorStore.index(for: pinboard.id)
+                            ) { colorIndex in
+                                TabColorStore.setColor(index: colorIndex, for: pinboard.id)
+                                appState.noteTabColorChanged()
+                                colorPickerTarget = nil
                             }
                         }
                     }
@@ -358,7 +396,6 @@ struct NavigationBarView: View {
         isActive: Bool,
         isDropTargeted: Bool = false,
         shortcutNumber: Int? = nil,
-        onCycleColor: @escaping () -> Void,
         action: @escaping () -> Void
     ) -> some View {
         NavTabButton(
@@ -368,9 +405,15 @@ struct NavigationBarView: View {
             isDropTargeted: isDropTargeted,
             shortcutNumber: appState.showsTabShortcutHints ? shortcutNumber : nil,
             colorScheme: colorScheme,
-            onCycleColor: onCycleColor,
             action: action
         )
+    }
+
+    private func tabColorPalette(
+        selectedIndex: Int,
+        onSelect: @escaping (Int) -> Void
+    ) -> some View {
+        TabColorPaletteView(selectedIndex: selectedIndex, onSelect: onSelect)
     }
 
     // MARK: - Bindings & Actions
@@ -540,6 +583,57 @@ struct NavigationBarView: View {
     }
 }
 
+// MARK: - Tab color picker
+
+private enum TabColorPickerTarget: Identifiable, Equatable {
+    case history
+    case pinboard(UUID)
+
+    var id: String {
+        switch self {
+        case .history: "history"
+        case .pinboard(let id): id.uuidString
+        }
+    }
+}
+
+private struct TabColorPaletteView: View {
+    let selectedIndex: Int
+    let onSelect: (Int) -> Void
+
+    private let columns = Array(repeating: GridItem(.fixed(22), spacing: 8), count: 3)
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: 8) {
+            ForEach(TabColorStore.colors.indices, id: \.self) { index in
+                let color = TabColorStore.color(at: index)
+                Button {
+                    onSelect(index)
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(color)
+                            .frame(width: 18, height: 18)
+                            .shadow(color: color.opacity(0.35), radius: 2)
+                        if index == selectedIndex {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.35), radius: 1)
+                        }
+                    }
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(String(localized: "Change color"))
+            }
+        }
+        .padding(12)
+        .accessibilityLabel(String(localized: "Change Color"))
+    }
+}
+
 // MARK: - NavTabButton (extracted for @State hover)
 
 private struct NavTabButton: View {
@@ -550,7 +644,6 @@ private struct NavTabButton: View {
     /// Shown in place of the color dot while ⌘ is held (#53).
     let shortcutNumber: Int?
     let colorScheme: ColorScheme
-    let onCycleColor: () -> Void
     let action: () -> Void
 
     @State private var isHovered = false
@@ -575,18 +668,12 @@ private struct NavTabButton: View {
             HStack(spacing: 6) {
                 // Number overlay replaces the dot while ⌘ is held so widths stay put.
                 ZStack {
-                    Button(action: onCycleColor) {
-                        Circle()
-                            .fill(accentColor)
-                            .frame(width: DesignTokens.Nav.dotSize, height: DesignTokens.Nav.dotSize)
-                            .shadow(color: accentColor.opacity(isActive ? 0.55 : 0.25), radius: isActive ? 4 : 2)
-                            .frame(width: 18, height: 18)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .opacity(shortcutNumber == nil ? 1 : 0)
-                    .help("Change color")
-                    .allowsHitTesting(shortcutNumber == nil)
+                    Circle()
+                        .fill(accentColor)
+                        .frame(width: DesignTokens.Nav.dotSize, height: DesignTokens.Nav.dotSize)
+                        .shadow(color: accentColor.opacity(isActive ? 0.55 : 0.25), radius: isActive ? 4 : 2)
+                        .opacity(shortcutNumber == nil ? 1 : 0)
+                        .allowsHitTesting(false)
 
                     if let shortcutNumber {
                         Text(verbatim: "\(shortcutNumber)")

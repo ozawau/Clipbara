@@ -34,7 +34,11 @@ enum TabColorStore {
     }
 
     static func cycleHistoryColor() {
-        UserDefaults.standard.set((historyIndex() + 1) % colors.count, forKey: historyKey)
+        setHistoryColor(index: historyIndex() + 1)
+    }
+
+    static func setHistoryColor(index: Int) {
+        UserDefaults.standard.set(normalizedIndex(index), forKey: historyKey)
     }
 
     static func color(for pinboardID: UUID) -> Color {
@@ -54,9 +58,18 @@ enum TabColorStore {
     }
 
     static func cycleColor(for pinboardID: UUID) {
+        setColor(index: index(for: pinboardID) + 1, for: pinboardID)
+    }
+
+    static func setColor(index: Int, for pinboardID: UUID) {
         var map = pinboardMap()
-        map[pinboardID.uuidString] = (index(for: pinboardID) + 1) % colors.count
+        map[pinboardID.uuidString] = normalizedIndex(index)
         UserDefaults.standard.set(map, forKey: pinboardKey)
+    }
+
+    private static func normalizedIndex(_ index: Int) -> Int {
+        let count = colors.count
+        return ((index % count) + count) % count
     }
 
     /// Assigns the least-used palette index when a pinboard is created.
