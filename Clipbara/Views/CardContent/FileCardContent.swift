@@ -26,7 +26,7 @@ struct FileCardContent: View {
                 .frame(width: 32, height: 32)
 
             Text(TextHighlighter.highlight(fileName, query: searchText))
-                .font(.system(size: 11))
+                .cardBodyFont(sizeDelta: -1)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(DesignTokens.Body.textColor(for: colorScheme))

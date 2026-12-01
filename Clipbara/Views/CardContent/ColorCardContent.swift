@@ -24,7 +24,7 @@ struct ColorCardContent: View {
                 )
 
             Text(hexString)
-                .font(.system(size: 11, design: .monospaced))
+                .cardBodyFont(sizeDelta: -1, monospacedWhenSystem: true)
                 .foregroundStyle(DesignTokens.Body.textColor(for: colorScheme).opacity(0.62))
         }
     }

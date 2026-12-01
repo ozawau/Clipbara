@@ -9,7 +9,8 @@ struct SelectableTextView: NSViewRepresentable {
     var contentInsets: NSEdgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
+        let scrollView = MarginScrollView()
+        scrollView.margin = contentInsets
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
@@ -53,7 +54,6 @@ struct SelectableTextView: NSViewRepresentable {
         textView.isAutomaticLinkDetectionEnabled = false
 
         scrollView.documentView = textView
-        scrollView.contentInsets = contentInsets
 
         applyText(to: textView, colorScheme: context.environment.colorScheme)
         return scrollView
@@ -61,7 +61,7 @@ struct SelectableTextView: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? NSTextView else { return }
-        scrollView.contentInsets = contentInsets
+        (scrollView as? MarginScrollView)?.margin = contentInsets
         applyText(to: textView, colorScheme: context.environment.colorScheme)
     }
 
@@ -85,5 +85,48 @@ struct SelectableTextView: NSViewRepresentable {
 
         let attributed = NSAttributedString(string: text, attributes: attributes)
         textView.textStorage?.setAttributedString(attributed)
+    }
+}
+
+/// Keeps a fixed text margin across live resize.
+///
+/// A scroll view's `contentInsets` are rewritten while the window changes
+/// size, so a margin stored there disappears. The text view's own container
+/// inset is part of the text layout and stays put.
+private final class MarginScrollView: NSScrollView {
+    var margin: NSEdgeInsets = .init() {
+        didSet { applyMargin() }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        automaticallyAdjustsContentInsets = false
+        contentInsets = .init()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        automaticallyAdjustsContentInsets = false
+        contentInsets = .init()
+    }
+
+    override func layout() {
+        super.layout()
+        if contentInsets.top != 0 || contentInsets.left != 0
+            || contentInsets.bottom != 0 || contentInsets.right != 0 {
+            contentInsets = NSEdgeInsets()
+        }
+        applyMargin()
+    }
+
+    private func applyMargin() {
+        guard let textView = documentView as? NSTextView else { return }
+        let inset = NSSize(
+            width: max(margin.left, margin.right),
+            height: max(margin.top, margin.bottom)
+        )
+        if textView.textContainerInset != inset {
+            textView.textContainerInset = inset
+        }
     }
 }

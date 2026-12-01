@@ -4,8 +4,6 @@ struct ClipQueueView: View {
     let queue: ClipQueue
     var onHeightChange: (CGFloat) -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
     private let rowHeight: CGFloat = 30
     private let maxVisibleRows = 10
 
@@ -21,9 +19,7 @@ struct ClipQueueView: View {
         }
         .frame(width: ClipQueueWindowController.width)
         .fixedSize(horizontal: false, vertical: true)
-        .background(
-            VisualEffectBackground(material: colorScheme == .dark ? .hudWindow : .popover)
-        )
+        .background(PanelBackgroundTint())
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)

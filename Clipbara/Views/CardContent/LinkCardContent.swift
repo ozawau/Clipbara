@@ -22,13 +22,14 @@ struct LinkCardContent: View {
                     .foregroundStyle(.blue.opacity(0.8))
 
                 Text(TextHighlighter.highlight(domain, query: searchText))
-                    .font(.system(size: 12, weight: .semibold))
+                    .cardBodyFont()
+                    .fontWeight(.semibold)
                     .lineLimit(1)
                     .foregroundStyle(DesignTokens.Body.textColor(for: colorScheme).opacity(0.95))
             }
 
             Text(TextHighlighter.highlight(urlString, query: searchText))
-                .font(.system(size: 10))
+                .cardBodyFont(sizeDelta: -2)
                 .lineLimit(3)
                 .foregroundStyle(DesignTokens.Body.textColor(for: colorScheme).opacity(0.58))
         }

@@ -3,15 +3,14 @@ import SwiftData
 
 struct HistoryPanelView: View {
     @Environment(AppState.self) private var appState
-    @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \ClipboardItem.copiedAt, order: .reverse)
     private var items: [ClipboardItem]
 
     var body: some View {
         ZStack {
-            VisualEffectBackground(
-                material: colorScheme == .dark ? .hudWindow : .popover
-            )
+            // Frosted glass is the window chrome behind this view. This tint
+            // mixes the color from Settings over that glass.
+            PanelBackgroundTint()
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {

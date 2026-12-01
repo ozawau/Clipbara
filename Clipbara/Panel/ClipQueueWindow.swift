@@ -24,7 +24,11 @@ final class ClipQueueWindowController {
             )
             // Sized by hand from the reported height, like the paywall window.
             host.sizingOptions = []
-            panel.contentView = host
+            panel.contentView = PanelGlass.embed(
+                content: host,
+                frame: NSRect(x: 0, y: 0, width: Self.width, height: 120),
+                cornerRadius: 12
+            )
             self.panel = panel
         }
         placeAtTopRight()
@@ -83,6 +87,6 @@ final class ClipQueuePanel: NSPanel {
 }
 
 /// Lets buttons respond to the first click in a window that never becomes key.
-final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+final class FirstMouseHostingView<Content: View>: ClearHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

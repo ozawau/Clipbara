@@ -176,6 +176,71 @@ enum DesignTokens {
     }
 }
 
+// MARK: - Panel appearance
+
+/// User choices for the history panel's glass tint and the text inside cards.
+enum PanelAppearance {
+    static let backgroundColorHexKey = "panelBackgroundColorHex"
+    static let backgroundOpacityKey = "panelBackgroundOpacity"
+    static let cardFontNameKey = "cardTextFontName"
+    static let cardFontSizeKey = "cardTextFontSize"
+
+    static let defaultColorHex = "8E8E93"
+    /// 0 keeps the system frosted glass. 1 covers it with the chosen color.
+    static let defaultOpacity = 0.0
+    static let defaultFontSize = 12.0
+    static let minFontSize = 10.0
+    static let maxFontSize = 22.0
+
+    static func color(hex: String) -> Color {
+        Color(hex: hex) ?? Color(white: 0.56)
+    }
+
+    /// `family` is an `NSFont` family name. Empty means the system font.
+    static func font(family: String, size: Double, monospaced: Bool = false) -> Font {
+        let points = max(8, CGFloat(size))
+        if family.isEmpty {
+            return .system(size: points, design: monospaced ? .monospaced : .default)
+        }
+        return .custom(family, size: points)
+    }
+}
+
+/// The color mixed over the panel's frosted glass. Opacity 0 leaves the glass alone.
+struct PanelBackgroundTint: View {
+    @AppStorage(PanelAppearance.backgroundColorHexKey) private var hex = PanelAppearance.defaultColorHex
+    @AppStorage(PanelAppearance.backgroundOpacityKey) private var opacity = PanelAppearance.defaultOpacity
+
+    var body: some View {
+        PanelAppearance.color(hex: hex)
+            .opacity(opacity)
+            .allowsHitTesting(false)
+    }
+}
+
+private struct CardBodyFont: ViewModifier {
+    var sizeDelta: Double = 0
+    var monospacedWhenSystem = false
+
+    @AppStorage(PanelAppearance.cardFontNameKey) private var family = ""
+    @AppStorage(PanelAppearance.cardFontSizeKey) private var size = PanelAppearance.defaultFontSize
+
+    func body(content: Content) -> some View {
+        content.font(PanelAppearance.font(
+            family: family,
+            size: size + sizeDelta,
+            monospaced: family.isEmpty && monospacedWhenSystem
+        ))
+    }
+}
+
+extension View {
+    /// Body text of a clipboard card, following Settings > Appearance.
+    func cardBodyFont(sizeDelta: Double = 0, monospacedWhenSystem: Bool = false) -> some View {
+        modifier(CardBodyFont(sizeDelta: sizeDelta, monospacedWhenSystem: monospacedWhenSystem))
+    }
+}
+
 // MARK: - Color hex init helper
 
 extension Color {

@@ -23,7 +23,7 @@ struct TextCardContent: View {
                 Text(TextHighlighter.highlight(previewText, query: searchText))
             }
         }
-        .font(.system(size: DesignTokens.Body.fontSize, design: isCode ? .monospaced : .default))
+        .cardBodyFont(monospacedWhenSystem: isCode)
         .lineSpacing(DesignTokens.Body.lineSpacing)
         .lineLimit(DesignTokens.Body.maxLines)
         .multilineTextAlignment(.leading)

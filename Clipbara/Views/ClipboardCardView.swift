@@ -80,6 +80,9 @@ struct ClipboardCardView: View {
         } else {
             Button("Paste") { onPaste(item) }
         }
+        Button("View Full Content") {
+            appState.showFullContent(item)
+        }
         let otherPinboards = pinboards.filter { $0.id != currentPinboardID }
         if showsManagementMenu || currentPinboardID != nil {
             Divider()

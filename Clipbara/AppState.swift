@@ -251,6 +251,11 @@ final class AppState {
         panelController.beginEditing(item)
     }
 
+    /// Opens the full-content window for a card (the same viewer as Quick Look).
+    func showFullContent(_ item: ClipboardItem) {
+        panelController.showFullContent(item)
+    }
+
     func saveEdit(_ item: ClipboardItem, text: String) {
         editingClipID = nil
         guard let context = modelContainer?.mainContext, text != item.textContent else { return }

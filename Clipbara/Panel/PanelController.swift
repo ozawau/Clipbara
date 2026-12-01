@@ -244,6 +244,7 @@ final class PanelController {
         }
 
         isVisible = true
+        FullContentWindowController.shared.noteHistoryPanelVisible(true)
         appState.markPanelPresented()
         installClickMonitor()
         installMouseMonitor()
@@ -360,6 +361,7 @@ final class PanelController {
         // Drop the flag immediately so ⌘⇧V can open again even if the
         // slide-out completion never fires (AppKit occasionally skips it).
         isVisible = false
+        FullContentWindowController.shared.noteHistoryPanelVisible(false)
         hideGeneration += 1
         let generation = hideGeneration
 
@@ -416,6 +418,7 @@ final class PanelController {
         presentedScreen = nil
         pasteTargetApp = nil
         isVisible = false
+        FullContentWindowController.shared.noteHistoryPanelVisible(false)
     }
 
     /// Destroys the NSPanel so the next show builds on the current display.
@@ -792,6 +795,19 @@ final class PanelController {
         return items.firstIndex { $0.id == hovered }
     }
 
+    /// Opens the resizable full-content window. Quick Look (the preview key) is separate.
+    func showFullContent(_ item: ClipboardItem) {
+        guard let appState else { return }
+        if let idx = appState.currentFilteredItems.firstIndex(where: { $0.id == item.id }) {
+            appState.searchState.selectSingle(idx)
+        }
+        FullContentWindowController.shared.show(
+            item: item,
+            appState: appState,
+            historyPanelVisible: isVisible
+        )
+    }
+
     /// Opens the preview with the clip's text in an editor (#54).
     func beginEditing(_ item: ClipboardItem) {
         guard let appState, AppState.canEdit(item) else { return }
@@ -1049,20 +1065,26 @@ final class PanelController {
         appState: AppState,
         size: NSSize
     ) -> NSView {
-        let host = NSHostingView(
+        let host = ClearHostingView(
             rootView: HistoryPanelView()
                 .environment(appState)
                 .modelContainer(modelContainer)
         )
-        host.frame = NSRect(origin: .zero, size: size)
+        // The glass view is what slides. It has to be a direct descendant of
+        // the window content, with no ancestor mask: masking an ancestor
+        // flattens the backdrop filter into an opaque fill. The window frame
+        // itself clips the part of the slide that sits outside the panel.
+        let chrome = PanelGlass.embed(
+            content: host,
+            frame: NSRect(origin: .zero, size: size),
+            cornerRadius: 0
+        )
 
         let container = PanelContentContainer(frame: NSRect(origin: .zero, size: size))
-        container.wantsLayer = true
-        container.layer?.masksToBounds = true
-        container.addSubview(host)
-        container.hostedView = host
+        container.addSubview(chrome)
+        container.hostedView = chrome
 
-        contentHost = host
+        contentHost = chrome
         contentContainer = container
         return container
     }
