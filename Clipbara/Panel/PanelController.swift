@@ -360,8 +360,10 @@ final class PanelController {
 
         // Drop the flag immediately so ⌘⇧V can open again even if the
         // slide-out completion never fires (AppKit occasionally skips it).
+        // The full-content window stays above the shelf until `finish`
+        // orders the panel out; dropping it now would let the still-visible
+        // shelf cover the window for the whole slide.
         isVisible = false
-        FullContentWindowController.shared.noteHistoryPanelVisible(false)
         hideGeneration += 1
         let generation = hideGeneration
 
@@ -376,6 +378,7 @@ final class PanelController {
             self.presentedScreen = nil
             self.pasteTargetApp = nil
             self.isVisible = false
+            FullContentWindowController.shared.noteHistoryPanelVisible(false)
             completion?()
         }
 
@@ -795,7 +798,8 @@ final class PanelController {
         return items.firstIndex { $0.id == hovered }
     }
 
-    /// Opens the resizable full-content window. Quick Look (the preview key) is separate.
+    /// Opens the resizable full-content window and dismisses the history shelf.
+    /// Quick Look (the preview key) is separate and stays with the shelf.
     func showFullContent(_ item: ClipboardItem) {
         guard let appState else { return }
         if let idx = appState.currentFilteredItems.firstIndex(where: { $0.id == item.id }) {
@@ -804,8 +808,11 @@ final class PanelController {
         FullContentWindowController.shared.show(
             item: item,
             appState: appState,
-            historyPanelVisible: isVisible
+            historyPanelVisible: true
         )
+        appState.hidePanel {
+            FullContentWindowController.shared.revealAfterPanelHidden()
+        }
     }
 
     /// Opens the preview with the clip's text in an editor (#54).

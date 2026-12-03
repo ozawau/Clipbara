@@ -42,6 +42,15 @@ final class FullContentWindowController: NSObject, NSWindowDelegate {
         updateLevel()
     }
 
+    /// The shelf has left the screen. Drop to a normal window unless pinned,
+    /// and keep this window in front — it was just opened from that shelf.
+    func revealAfterPanelHidden() {
+        historyPanelVisible = false
+        updateLevel()
+        guard let window, window.isVisible else { return }
+        window.makeKeyAndOrderFront(nil)
+    }
+
     func setPinned(_ pinned: Bool) {
         updateLevel()
         if pinned {
