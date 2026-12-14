@@ -19,6 +19,11 @@ final class ClipbaraPanel: NSPanel {
         titlebarAppearsTransparent = true
         isMovableByWindowBackground = false
         hasShadow = true
+        // Default is true, so the shelf vanishes the moment the app resigns.
+        // Cursor (and other Electron apps) take activation back in the same
+        // turn the hotkey opens the panel, which made ⌘⇧V look dead there
+        // while every other app still showed it.
+        hidesOnDeactivate = false
 
         minSize = NSSize(width: 100, height: 200)
         maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: 800)

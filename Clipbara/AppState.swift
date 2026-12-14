@@ -91,7 +91,17 @@ final class AppState {
         }
     }
 
+    /// Drops a second toggle that arrives in the same moment. Carbon and the
+    /// session-tap fallback can both see one ⌘⇧V; without this the shelf
+    /// opens and closes again before it paints.
+    @ObservationIgnored private var lastPanelToggle: ContinuousClock.Instant?
+
     func togglePanel() {
+        let now = ContinuousClock.now
+        if let lastPanelToggle, now - lastPanelToggle < .milliseconds(150) {
+            return
+        }
+        lastPanelToggle = now
         guard let container = modelContainer else { return }
         panelController.toggle(modelContainer: container, appState: self)
     }
@@ -391,6 +401,13 @@ final class AppState {
                 )
             }
         }
+
+        // Cursor keeps ⌘⇧V for itself while it is focused, so the Carbon
+        // hotkey never arrives. The tap sees the key first. App Store builds
+        // cannot use an event tap (Accessibility, guideline 2.4.5).
+        #if !APPSTORE
+        PanelHotkeyFallback.shared.install()
+        #endif
     }
 
     /// Re-bind Carbon hotkeys without dropping our `onKeyDown` handlers.

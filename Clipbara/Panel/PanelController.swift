@@ -246,6 +246,14 @@ final class PanelController {
         isVisible = true
         FullContentWindowController.shared.noteHistoryPanelVisible(true)
         appState.markPanelPresented()
+        // Cursor reclaims key status immediately and can order this panel out
+        // before it ever composites. Put it back once that settle is over,
+        // unless the user already dismissed it.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))
+            guard let self, self.isVisible else { return }
+            self.panel?.orderFrontRegardless()
+        }
         installClickMonitor()
         installMouseMonitor()
         installScrollMonitor()

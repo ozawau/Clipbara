@@ -18,6 +18,7 @@ final class ClipboardQuickLookPanel: NSPanel {
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         isMovableByWindowBackground = false
+        hidesOnDeactivate = false
     }
 
     override var canBecomeKey: Bool { true }
