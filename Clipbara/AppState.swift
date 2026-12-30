@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import os
 @preconcurrency import KeyboardShortcuts
 
 struct PanelToast: Identifiable, Equatable {
@@ -99,8 +100,12 @@ final class AppState {
     func togglePanel() {
         let now = ContinuousClock.now
         if let lastPanelToggle, now - lastPanelToggle < .milliseconds(150) {
+            Logger(subsystem: "com.minsang.PasteClip", category: "PanelHotkey")
+                .info("toggle dropped as duplicate")
             return
         }
+        Logger(subsystem: "com.minsang.PasteClip", category: "PanelHotkey")
+            .info("toggle panel presented=\(self.panelController.isPresented, privacy: .public)")
         lastPanelToggle = now
         guard let container = modelContainer else { return }
         panelController.toggle(modelContainer: container, appState: self)
@@ -350,6 +355,9 @@ final class AppState {
     private func setupHotkey() {
         KeyboardShortcuts.onKeyDown(for: .toggleHistoryPanel) { [weak self] in
             Task { @MainActor in
+                let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
+                Logger(subsystem: "com.minsang.PasteClip", category: "PanelHotkey")
+                    .info("carbon matched cmd-shift-v front=\(front, privacy: .public)")
                 self?.togglePanel()
             }
         }

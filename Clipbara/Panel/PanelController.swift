@@ -67,6 +67,25 @@ final class PanelController {
         screens.contains { $0.frame.intersects(frame) }
     }
 
+    /// True when ordering the current panel in could put it where the user
+    /// cannot see it. Moving or re-ordering the same window does not reliably
+    /// bring it back, so callers rebuild it:
+    ///
+    /// - It is tied to another desktop. When any app leaves native full
+    ///   screen, the Dock moves the windows in that full-screen Space to the
+    ///   app's own desktop. The hidden panel is one of them, because
+    ///   `.canJoinAllSpaces` covers full-screen Spaces too. Ordering a window
+    ///   in normally puts it back on every desktop, but not a `.stationary`
+    ///   one. ⌘⇧V then opened the panel out of sight on that desktop, where
+    ///   it also took the keyboard from the app in front.
+    /// - It was last on another display, possibly unplugged since.
+    ///   `isOnActiveSpace` cannot rule out the first case there, because it is
+    ///   true for the visible desktop of any display.
+    private var isPanelStranded: Bool {
+        guard let panel else { return false }
+        return !panel.frame.intersects(activeScreen.frame) || !panel.isOnActiveSpace
+    }
+
     /// Settings > Appearance > Animate Panel. Missing means on.
     nonisolated static let animatesPanelDefaultsKey = "animatePanel"
 
@@ -116,9 +135,9 @@ final class PanelController {
             }
             hidePanel()
         } else {
-            // Off-screen ghosts (unplugged display) need a full rebuild;
-            // setFrame on a window stranded on a dead screen often never maps.
-            if let panel, !Self.frameIntersectsAnyScreen(panel.frame) {
+            // A panel left on another desktop or display needs a full rebuild;
+            // setFrame and orderFront do not reliably bring it back.
+            if isPanelStranded {
                 discardPanel()
             } else if isVisible || panel?.isVisible == true {
                 resetHiddenState()
@@ -181,7 +200,7 @@ final class PanelController {
                 return
             }
             resetHiddenState()
-        } else if let panel, !Self.frameIntersectsAnyScreen(panel.frame) {
+        } else if isPanelStranded {
             discardPanel()
         } else if isVisible || panel?.isVisible == true {
             resetHiddenState()

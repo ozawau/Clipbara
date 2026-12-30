@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import KeyboardShortcuts
+import os
 
 /// Opens the history panel when the focused app eats the Carbon hotkey.
 ///
@@ -10,6 +11,7 @@ import KeyboardShortcuts
 /// Carbon hotkey consumes the event before the tap.
 final class PanelHotkeyFallback: @unchecked Sendable {
     static let shared = PanelHotkeyFallback()
+    private static let logger = Logger(subsystem: "com.minsang.PasteClip", category: "PanelHotkey")
 
     private let lock = NSLock()
     private var keyCode: Int64?
@@ -53,8 +55,10 @@ final class PanelHotkeyFallback: @unchecked Sendable {
             callback: Self.handle,
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else {
+            PanelHotkeyFallback.logger.error("session tap failed to start")
             return
         }
+        PanelHotkeyFallback.logger.info("session tap started")
         lock.lock()
         self.port = port
         lock.unlock()
@@ -74,6 +78,8 @@ final class PanelHotkeyFallback: @unchecked Sendable {
         guard type == .keyDown, fallback.matches(event) else {
             return Unmanaged.passUnretained(event)
         }
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"
+        PanelHotkeyFallback.logger.info("tap matched cmd-shift-v front=\(front, privacy: .public)")
         Task { @MainActor in
             AppState.shared.togglePanel()
         }

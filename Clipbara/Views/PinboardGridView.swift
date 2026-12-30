@@ -17,6 +17,25 @@ struct PinboardGridView: View {
         allPinboards.first { $0.id == pinboardId }
     }
 
+    /// Entries that match the current search and Type/Date filters, in pinboard order.
+    private var visibleEntries: [PinboardEntry] {
+        let items = orderedEntries.compactMap(\.clipboardItem)
+        let allowedIDs = Set(appState.searchState.filteredItems(from: items).map(\.id))
+        return orderedEntries.filter { entry in
+            guard let id = entry.clipboardItem?.id else { return false }
+            return allowedIDs.contains(id)
+        }
+    }
+
+    private var visibleItems: [ClipboardItem] {
+        visibleEntries.compactMap(\.clipboardItem)
+    }
+
+    /// Reordering a filtered subset would scramble hidden cards, so drag stays off while searching.
+    private var allowsReorder: Bool {
+        !appState.searchState.isActive
+    }
+
     var body: some View {
         Group {
             if orderedEntries.isEmpty {
@@ -24,6 +43,12 @@ struct PinboardGridView: View {
                     title: "Empty Pinboard",
                     systemImage: "pin.slash",
                     message: "Drag clips here or use the card menu"
+                )
+            } else if visibleEntries.isEmpty {
+                PanelEmptyState(
+                    title: "No Results",
+                    systemImage: "magnifyingglass",
+                    message: "Try a different search or filter"
                 )
             } else {
                 GeometryReader { geo in
@@ -36,12 +61,12 @@ struct PinboardGridView: View {
                         DesignTokens.Grid.maxCardWidth
                     )
                     let rows = [GridItem(.fixed(cardH), spacing: 10)]
-                    let pinboardItems = orderedEntries.compactMap(\.clipboardItem)
+                    let entries = visibleEntries
 
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHGrid(rows: rows, spacing: DesignTokens.Grid.cardSpacing) {
-                                ForEach(Array(orderedEntries.enumerated()), id: \.element.id) { index, entry in
+                                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                                     if let item = entry.clipboardItem {
                                         cardView(
                                             entry: entry,
@@ -58,18 +83,18 @@ struct PinboardGridView: View {
                             .padding(.vertical, DesignTokens.Grid.verticalPadding)
                         }
                         .onChange(of: appState.searchState.selectedIndex) { _, newIndex in
-                            if let idx = newIndex, idx < orderedEntries.count {
+                            if let idx = newIndex, idx < entries.count {
                                 withAnimation(.easeOut(duration: 0.15)) {
-                                    proxy.scrollTo(orderedEntries[idx].id, anchor: .center)
+                                    proxy.scrollTo(entries[idx].id, anchor: .center)
                                 }
                             }
                         }
                     }
                     .onAppear {
-                        syncNavigationItems(pinboardItems)
+                        syncNavigationItems(visibleItems)
                     }
-                    .onChange(of: orderedEntries.count) { _, _ in
-                        syncNavigationItems(orderedEntries.compactMap(\.clipboardItem))
+                    .onChange(of: visibleEntries.map(\.id)) { _, _ in
+                        syncNavigationItems(visibleItems)
                     }
                 }
             }
@@ -86,6 +111,15 @@ struct PinboardGridView: View {
                 syncEntries()
             }
         }
+        .onChange(of: appState.searchState.debouncedSearchText) { _, _ in
+            syncVisibleNavigation()
+        }
+        .onChange(of: appState.searchState.selectedContentTypes) { _, _ in
+            syncVisibleNavigation()
+        }
+        .onChange(of: appState.searchState.dateFilter) { _, _ in
+            syncVisibleNavigation()
+        }
     }
 
     @ViewBuilder
@@ -95,7 +129,7 @@ struct PinboardGridView: View {
         ClipboardCardView(
             item: item,
             isSelected: appState.searchState.isSelected(index),
-            searchText: "",
+            searchText: appState.searchState.debouncedSearchText,
             cardWidth: cardWidth,
             cardHeight: cardHeight,
             pinboards: allPinboards,
@@ -124,15 +158,11 @@ struct PinboardGridView: View {
         .opacity(isDragging ? 0.3 : 1.0)
         .scaleEffect(isDragging ? 0.95 : 1.0)
         .animation(.easeInOut(duration: 0.15), value: isDragging)
-        .onDrag {
-            draggingEntry = entry
-            // Dropping on another pinboard's tab moves the clip there.
-            appState.draggedClipboardItemID = item.id
-            appState.draggedPinboardEntry = .init(entryID: entry.id, clipID: item.id, pinboardID: pinboardId)
-            return item.dragProvider()
-        }
-        .onDrop(of: [.text], delegate: ReorderDropDelegate(
-            target: entry,
+        .modifier(PinboardReorderModifier(
+            isEnabled: allowsReorder,
+            entry: entry,
+            item: item,
+            pinboardId: pinboardId,
             orderedEntries: $orderedEntries,
             draggingEntry: $draggingEntry,
             commitOrder: commitOrder
@@ -146,8 +176,15 @@ struct PinboardGridView: View {
         if orderedEntries.map(\.id) != current.map(\.id) {
             orderedEntries = current
         }
-        syncNavigationItems(current.compactMap(\.clipboardItem))
-        appState.panelController.resizeToContentItemCount(current.count)
+        syncVisibleNavigation()
+        if !appState.searchState.isActive {
+            appState.panelController.resizeToContentItemCount(current.count)
+        }
+    }
+
+    private func syncVisibleNavigation() {
+        guard appState.selectedTab == .pinboard(pinboardId) else { return }
+        syncNavigationItems(visibleItems)
     }
 
     private func syncNavigationItems(_ items: [ClipboardItem]) {
@@ -168,12 +205,47 @@ struct PinboardGridView: View {
     /// Runs `change`, which takes `entry` out of this pinboard, and keeps the
     /// selection on the card that slides into its place.
     private func takeOut(_ entry: PinboardEntry, _ change: () -> Void) {
-        let removedIndex = orderedEntries.firstIndex { $0.id == entry.id } ?? appState.searchState.selectedIndex ?? 0
+        let removedIndex = visibleEntries.firstIndex { $0.id == entry.id } ?? appState.searchState.selectedIndex ?? 0
         orderedEntries.removeAll { $0.id == entry.id }
         change()
-        syncNavigationItems(orderedEntries.compactMap(\.clipboardItem))
-        if !orderedEntries.isEmpty {
-            appState.searchState.selectSingle(min(removedIndex, orderedEntries.count - 1))
+        let remaining = visibleEntries
+        syncNavigationItems(remaining.compactMap(\.clipboardItem))
+        if !remaining.isEmpty {
+            appState.searchState.selectSingle(min(removedIndex, remaining.count - 1))
+        }
+    }
+}
+
+/// Attaches pinboard reorder drag only when search and filters are idle.
+private struct PinboardReorderModifier: ViewModifier {
+    @Environment(AppState.self) private var appState
+
+    let isEnabled: Bool
+    let entry: PinboardEntry
+    let item: ClipboardItem
+    let pinboardId: UUID
+    @Binding var orderedEntries: [PinboardEntry]
+    @Binding var draggingEntry: PinboardEntry?
+    let commitOrder: () -> Void
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content
+                .onDrag {
+                    draggingEntry = entry
+                    // Dropping on another pinboard's tab moves the clip there.
+                    appState.draggedClipboardItemID = item.id
+                    appState.draggedPinboardEntry = .init(entryID: entry.id, clipID: item.id, pinboardID: pinboardId)
+                    return item.dragProvider()
+                }
+                .onDrop(of: [.text], delegate: ReorderDropDelegate(
+                    target: entry,
+                    orderedEntries: $orderedEntries,
+                    draggingEntry: $draggingEntry,
+                    commitOrder: commitOrder
+                ))
+        } else {
+            content
         }
     }
 }
